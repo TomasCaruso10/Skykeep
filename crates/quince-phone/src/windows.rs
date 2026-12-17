@@ -46,6 +46,9 @@ const FIND_EVERY: Duration = Duration::from_secs(10);
 enum Source {
     Notification,
     Data,
+    /// Apple Media Service: what the player shows, and the commands it takes now.
+    MediaEntity,
+    MediaRemote,
 }
 
 enum Signal {
@@ -57,6 +60,8 @@ struct Gatt {
     ns: GattCharacteristic,
     cp: GattCharacteristic,
     ds: GattCharacteristic,
+    /// Apple Media Service's Remote Command, when the iPhone offers it (play, pause, next…).
+    rc: Option<GattCharacteristic>,
     tokens: Vec<(GattCharacteristic, i64)>,
 }
 
@@ -78,6 +83,8 @@ struct Supervisor {
     gatt: Option<Gatt>,
     connected: bool,
     session: Session,
+    /// What the iPhone is playing (Apple Media Service).
+    media: crate::ams::NowPlaying,
     pairing: bool,
     find_at: Instant,
     setup_at: Instant,
@@ -101,12 +108,16 @@ pub async fn run(
         gatt: None,
         connected: false,
         session: Session::new(),
+        media: crate::ams::NowPlaying::default(),
         pairing: false,
         find_at: now,
         setup_at: now,
     };
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut write: Pending<Result<(), WriteError>> = None;
+    // Play, pause, next… for the iPhone's player, one at a time, in the order pressed.
+    let mut remotes: std::collections::VecDeque<crate::ams::Remote> = Default::default();
+    let mut remote: Pending<Result<(), WriteError>> = None;
     let mut setup: Pending<Result<(Gatt, Option<GattCharacteristic>), String>> = None;
     loop {
         if write.is_none() {
@@ -115,6 +126,15 @@ pub async fn run(
                 s.session.next_write(Instant::now()),
             ) {
                 write = Some(Box::pin(write_value(cp, bytes)));
+            }
+        }
+        if remote.is_none() {
+            if let Some(rc) = s.gatt.as_ref().and_then(|g| g.rc.clone()) {
+                if let Some(r) = remotes.pop_front() {
+                    remote = Some(Box::pin(write_value(rc, vec![r.byte()])));
+                }
+            } else {
+                remotes.clear();
             }
         }
         if setup.is_none() && s.connected && s.gatt.is_none() && Instant::now() >= s.setup_at {
@@ -140,9 +160,7 @@ pub async fn run(
                     }
                 }
                 Some(Command::Pair) => s.pair(),
-                // The iPhone's player isn't driven from Windows yet: its media controls (System
-                // Media Transport Controls) come with a later change.
-                Some(Command::Media(_)) => {}
+                Some(Command::Media(r)) => remotes.push_back(r),
                 Some(Command::CancelPair) => {
                     s.pairing = false;
                     if s.device.is_none() {
@@ -156,6 +174,7 @@ pub async fn run(
                 s.session.write_done(result, Instant::now());
                 s.publish();
             }
+            _ = run_pending(&mut remote) => remote = None,
             result = run_pending(&mut setup) => {
                 setup = None;
                 match result {
@@ -285,6 +304,15 @@ impl Supervisor {
             let _ = d.RemoveConnectionStatusChanged(t);
         }
         self.session.end();
+        self.media_gone();
+    }
+
+    /// Nothing is known to be playing once the link is gone.
+    fn media_gone(&mut self) {
+        if self.media != crate::ams::NowPlaying::default() {
+            self.media = crate::ams::NowPlaying::default();
+            self.send(Event::Media(self.media.clone()));
+        }
     }
 
     fn signal(&mut self, signal: Signal) {
@@ -294,6 +322,16 @@ impl Supervisor {
                 match source {
                     Source::Notification => self.session.on_event(&bytes, now),
                     Source::Data => self.session.on_data(&bytes, now),
+                    Source::MediaEntity => {
+                        if self.media.update(&bytes, now).0 {
+                            self.send(Event::Media(self.media.clone()));
+                        }
+                    }
+                    Source::MediaRemote => {
+                        if self.media.commands(&bytes) {
+                            self.send(Event::Media(self.media.clone()));
+                        }
+                    }
                 }
                 self.publish();
             }
@@ -308,6 +346,7 @@ impl Supervisor {
                     g.release();
                 }
                 self.session.end();
+                self.media_gone();
                 self.set_status(Status::Away);
             }
         }
@@ -393,7 +432,13 @@ async fn open_ancs(
         let token = c.ValueChanged(&handler).map_err(|e| e.message())?;
         tokens.push((c.clone(), token));
     }
-    let gatt = Gatt { ns, cp, ds, tokens };
+    let mut gatt = Gatt {
+        ns,
+        cp,
+        ds,
+        rc: None,
+        tokens,
+    };
     for c in [&gatt.ds, &gatt.ns] {
         let written = match c.WriteClientCharacteristicConfigurationDescriptorWithResultAsync(
             GattClientCharacteristicConfigurationDescriptorValue::Notify,
@@ -404,6 +449,40 @@ async fn open_ancs(
         if written != Some(GattCommunicationStatus::Success) {
             gatt.release();
             return Err("the iPhone refused the subscription".into());
+        }
+    }
+    // What is playing, from the same link: notifications work without it, so a refusal here
+    // leaves it out.
+    if let Some((eu, rc)) = media_service(&device).await {
+        let mut subscribed = true;
+        for (c, source) in [(&eu, Source::MediaEntity), (&rc, Source::MediaRemote)] {
+            let tx = tx.clone();
+            let handler = TypedEventHandler::new(
+                move |_: Ref<GattCharacteristic>, args: Ref<GattValueChangedEventArgs>| {
+                    let value = bytes(&args.ok()?.CharacteristicValue()?)?;
+                    let _ = tx.send(Signal::Value(source, value));
+                    Ok(())
+                },
+            );
+            match c.ValueChanged(&handler) {
+                Ok(token) => gatt.tokens.push((c.clone(), token)),
+                Err(_) => subscribed = false,
+            }
+            let written = match c.WriteClientCharacteristicConfigurationDescriptorWithResultAsync(
+                GattClientCharacteristicConfigurationDescriptorValue::Notify,
+            ) {
+                Ok(op) => op.await.ok().and_then(|r| r.Status().ok()),
+                Err(_) => None,
+            };
+            subscribed &= written == Some(GattCommunicationStatus::Success);
+        }
+        if subscribed {
+            // Everything the player shows, asked for: the answers arrive as Entity Update
+            // notifications, now and at every change.
+            for ask in crate::ams::subscriptions() {
+                let _ = write_value(eu.clone(), ask).await;
+            }
+            gatt.rc = Some(rc);
         }
     }
     let battery = match device.GetGattServicesForUuidWithCacheModeAsync(
@@ -422,6 +501,31 @@ async fn open_ancs(
         Err(_) => None,
     };
     Ok((gatt, battery))
+}
+
+/// Apple Media Service's Entity Update and Remote Command, when the iPhone offers them.
+async fn media_service(
+    device: &BluetoothLEDevice,
+) -> Option<(GattCharacteristic, GattCharacteristic)> {
+    let service = device
+        .GetGattServicesForUuidWithCacheModeAsync(
+            GUID::from_u128(crate::ams::SERVICE),
+            BluetoothCacheMode::Uncached,
+        )
+        .ok()?
+        .await
+        .ok()?
+        .Services()
+        .ok()?
+        .into_iter()
+        .next()?;
+    let eu = characteristic(&service, crate::ams::ENTITY_UPDATE)
+        .await
+        .ok()?;
+    let rc = characteristic(&service, crate::ams::REMOTE_COMMAND)
+        .await
+        .ok()?;
+    Some((eu, rc))
 }
 
 async fn characteristic(
@@ -456,7 +560,7 @@ async fn read_u8(c: &GattCharacteristic) -> Option<u8> {
     bytes(&result.Value().ok()?).ok()?.first().copied()
 }
 
-/// A Control Point write, with response, as ANCS requires.
+/// A write with response, as ANCS's Control Point and AMS's characteristics require.
 async fn write_value(cp: GattCharacteristic, value: Vec<u8>) -> Result<(), WriteError> {
     let fail = |e: windows::core::Error| WriteError {
         att: None,
