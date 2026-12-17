@@ -501,10 +501,12 @@ mod imp {
             text,
             done,
         });
-        // Past the iPhone's own minute to answer a message it is sending (quince-phone).
-        let sent = tokio::time::timeout(std::time::Duration::from_secs(120), answer)
+        // Past every wait the Bluetooth side has of its own (connect, folders, listing, and the
+        // iPhone's minute to answer a message it is sending): a reply is never said to have
+        // failed while it may still go.
+        let sent = tokio::time::timeout(std::time::Duration::from_secs(300), answer)
             .await
-            .map_err(|_| "timeout".to_string())?
+            .map_err(|_| "maybeSent".to_string())?
             .map_err(|_| "off".to_string())?;
         if sent.is_ok() {
             send(Command::Act {

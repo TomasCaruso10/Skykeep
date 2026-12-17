@@ -58,19 +58,32 @@ pub async fn open(
         .await
         .map_err(io)?;
     let device = adapter.device(address).map_err(io)?;
-    // ConnectProfile returns once BlueZ has handed the channel to the profile (NewConnection).
-    let connecting = device.connect_profile(&uuid);
+    // ConnectProfile returns once BlueZ has handed the channel to the profile (NewConnection);
+    // a refusal returns at once, and is said as itself, not as a wait that ran out.
     let accepted = async {
-        let request = handle.next().await?;
-        (request.device() == address)
-            .then(|| request.accept().ok())
-            .flatten()
+        // Only the iPhone's: a channel from any other device is turned away.
+        while let Some(request) = handle.next().await {
+            if request.device() == address {
+                return request.accept().ok();
+            }
+            request.reject(bluer::rfcomm::ReqError::Rejected);
+        }
+        None
     };
-    let (connected, stream) =
-        tokio::time::timeout(WAIT, async { tokio::join!(connecting, accepted) })
-            .await
-            .map_err(|_| crate::map::Error::Io(std::io::ErrorKind::TimedOut.into()))?;
-    connected.map_err(io)?;
+    let stream = tokio::time::timeout(WAIT, async {
+        tokio::pin!(accepted);
+        let connecting = device.connect_profile(&uuid);
+        tokio::pin!(connecting);
+        tokio::select! {
+            connected = &mut connecting => {
+                connected.map_err(io)?;
+                Ok::<_, crate::map::Error>((&mut accepted).await)
+            }
+            stream = &mut accepted => Ok(stream),
+        }
+    })
+    .await
+    .map_err(|_| crate::map::Error::Io(std::io::ErrorKind::TimedOut.into()))??;
     let stream = stream.ok_or(crate::map::Error::Garbled("no channel handed over"))?;
     // The profile stays registered only while the handle lives; the channel is ours already.
     drop(handle);
@@ -112,9 +125,13 @@ pub async fn serve_notifications(mut stream: Stream, told: impl Fn(Vec<crate::ma
         if stream.read_exact(&mut packet[3..]).await.is_err() {
             return;
         }
-        // A report may come over several PUTs: gathered until the last.
+        // A report may come over several PUTs: gathered until the last, and no more than a
+        // report could ever be.
         if head[0] & 0x7F == 0x02 {
             report.extend(crate::map::body_of(&packet));
+            if report.len() > 1 << 20 {
+                return;
+            }
             if head[0] == 0x82 {
                 told(crate::map::changes(&String::from_utf8_lossy(&report)));
                 report.clear();
@@ -135,6 +152,9 @@ pub async fn serve_notifications(mut stream: Stream, told: impl Fn(Vec<crate::ma
 
 /// `text` sent from the iPhone to whoever sent the message a notification showed (`from`, `said`):
 /// found in the iPhone's inbox, never guessed (see [`crate::map::reply_address`]).
+/// One reply at a time: each registers the same client profile, which BlueZ takes once.
+static REPLYING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub async fn reply(
     session: &bluer::Session,
     adapter: &bluer::Adapter,
@@ -143,6 +163,7 @@ pub async fn reply(
     said: &str,
     text: &str,
 ) -> Result<(), String> {
+    let _one = REPLYING.lock().await;
     // The iPhone's refusal is its Bluetooth setting, said as such; anything else as it was.
     let why = |e: crate::map::Error| match e {
         crate::map::Error::Refused(0xC1 | 0xC3) => "notAllowed".to_string(),

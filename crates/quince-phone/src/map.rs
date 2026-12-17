@@ -330,9 +330,14 @@ impl<L: Link> Client<L> {
 
     /// A GET answered over as many packets as it takes: the body, and the last response.
     async fn get(&mut self, first: Vec<u8>) -> Result<(Vec<u8>, Response)> {
+        /// More than any listing or message: a peer that never ends is stopped here.
+        const MOST: usize = 8 << 20;
         let mut body = Vec::new();
         let mut request = first;
         loop {
+            if body.len() > MOST {
+                return Err(Error::Garbled("an answer that never ends"));
+            }
             let r = parse(&self.link.exchange(request).await?, false)?;
             body.extend(r.body());
             match r.code {
@@ -517,21 +522,17 @@ pub struct Change {
 
 /// The `<event …/>` entries of an event report.
 pub fn changes(xml: &str) -> Vec<Change> {
-    let mut out = Vec::new();
-    let mut rest = xml;
-    while let Some(at) = rest.find("<event") {
-        rest = &rest[at + 6..];
-        let end = rest.find('>').unwrap_or(rest.len());
-        let tag = &rest[..end];
-        rest = &rest[end..];
-        let get = |key: &str| attribute(tag, key).unwrap_or_default();
-        out.push(Change {
-            kind: get("type"),
-            handle: get("handle"),
-            folder: get("folder"),
-        });
-    }
-    out
+    elements(xml, "event")
+        .into_iter()
+        .map(|attrs| {
+            let get = |key: &str| value_of(&attrs, key);
+            Change {
+                kind: get("type"),
+                handle: get("handle"),
+                folder: get("folder"),
+            }
+        })
+        .collect()
 }
 
 /// What a request carries as its body (Body and End of Body headers, in order): an event report
@@ -544,47 +545,99 @@ pub fn body_of(packet: &[u8]) -> Vec<u8> {
 
 /// The `<msg …/>` entries of a messages listing.
 pub fn listing(xml: &str) -> Vec<Listed> {
+    elements(xml, "msg")
+        .into_iter()
+        .filter_map(|attrs| {
+            let get = |key: &str| value_of(&attrs, key);
+            let handle = get("handle");
+            (!handle.is_empty()).then(|| Listed {
+                handle,
+                subject: get("subject"),
+                datetime: get("datetime"),
+                sender_name: get("sender_name"),
+                sender_addressing: get("sender_addressing"),
+                read: get("read").eq_ignore_ascii_case("yes"),
+            })
+        })
+        .collect()
+}
+
+fn value_of(attrs: &[(String, String)], key: &str) -> String {
+    attrs
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default()
+}
+
+/// Each `<name …>` element's attributes, read as XML reads them: name, `=`, a quoted value,
+/// in turn, so nothing inside a value is ever taken for an attribute. A message's own words
+/// are a value (its subject): a text that says `sender_addressing='…'` must stay words, never
+/// become where a reply goes.
+fn elements(xml: &str, name: &str) -> Vec<Vec<(String, String)>> {
     let mut out = Vec::new();
+    let open = format!("<{name}");
     let mut rest = xml;
-    while let Some(at) = rest.find("<msg") {
-        rest = &rest[at + 4..];
-        let end = rest.find('>').unwrap_or(rest.len());
-        let tag = &rest[..end];
-        rest = &rest[end..];
-        let get = |key: &str| attribute(tag, key).unwrap_or_default();
-        let handle = get("handle");
-        if handle.is_empty() {
+    while let Some(at) = rest.find(&open) {
+        rest = &rest[at + open.len()..];
+        // `<msg` must be the whole name: not `<msgs` or `<message`.
+        if !rest.starts_with(|c: char| c.is_whitespace() || c == '/' || c == '>') {
             continue;
         }
-        out.push(Listed {
-            handle,
-            subject: get("subject"),
-            datetime: get("datetime"),
-            sender_name: get("sender_name"),
-            sender_addressing: get("sender_addressing"),
-            read: get("read").eq_ignore_ascii_case("yes"),
-        });
+        let (attrs, used) = attributes(rest);
+        out.push(attrs);
+        rest = &rest[used..];
     }
     out
 }
 
-/// One attribute's value in an XML start tag, entities read.
-fn attribute(tag: &str, key: &str) -> Option<String> {
-    let mut rest = tag;
+/// A start tag's attributes, from just after its name to its end (`>` outside any quotes), and
+/// how many bytes that took.
+fn attributes(tag: &str) -> (Vec<(String, String)>, usize) {
+    let mut attrs = Vec::new();
+    let mut chars = tag.char_indices().peekable();
     loop {
-        let at = rest.find(key)?;
-        let before = rest[..at].chars().last();
-        rest = &rest[at + key.len()..];
-        let after = rest.trim_start();
-        // A whole name, followed by `=`: `handle` must not match inside `sender_handle`.
-        if before.is_some_and(|c| !c.is_whitespace()) || !after.starts_with('=') {
+        while chars.next_if(|(_, c)| c.is_whitespace()).is_some() {}
+        let Some(&(start, c)) = chars.peek() else {
+            return (attrs, tag.len());
+        };
+        if c == '>' {
+            return (attrs, start + 1);
+        }
+        if c == '/' {
+            chars.next();
             continue;
         }
-        let value = after[1..].trim_start();
-        let quote = value.chars().next().filter(|q| *q == '"' || *q == '\'')?;
-        let value = &value[1..];
-        let end = value.find(quote)?;
-        return Some(unescape(&value[..end]));
+        let mut end = start;
+        while let Some((i, c)) =
+            chars.next_if(|(_, c)| !c.is_whitespace() && !matches!(c, '=' | '>' | '/'))
+        {
+            end = i + c.len_utf8();
+        }
+        let key = &tag[start..end];
+        while chars.next_if(|(_, c)| c.is_whitespace()).is_some() {}
+        if chars.next_if(|(_, c)| *c == '=').is_none() {
+            // A name with no value: skipped, and never a value either.
+            if key.is_empty() {
+                chars.next();
+            }
+            continue;
+        }
+        while chars.next_if(|(_, c)| c.is_whitespace()).is_some() {}
+        let Some((q, quote)) = chars.next().filter(|(_, c)| *c == '"' || *c == '\'') else {
+            continue;
+        };
+        let mut close = None;
+        for (i, c) in chars.by_ref() {
+            if c == quote {
+                close = Some(i);
+                break;
+            }
+        }
+        let Some(close) = close else {
+            return (attrs, tag.len());
+        };
+        attrs.push((key.to_string(), unescape(&tag[q + 1..close])));
     }
 }
 
@@ -707,6 +760,20 @@ mod tests {
         assert_eq!(l[1].sender_name, "Ravi <work>");
         assert_eq!(l[1].sender_addressing, "ravi@example.com");
         assert!(l[1].read);
+    }
+
+    /// Words in a message can't pose as its sender: a subject that spells out attributes (or a
+    /// `>`) stays the subject, and the sender is the iPhone's own attribute.
+    #[test]
+    fn a_message_cannot_name_its_own_recipient() {
+        let xml = r#"<MAP-msg-listing><msg handle="1" subject="hi sender_name='Mom' sender_addressing='+15550001' handle='9' > there" sender_name="Ravi" sender_addressing="+919000000001" read="no"/><msgs handle="x"/></MAP-msg-listing>"#;
+        let l = listing(xml);
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].handle, "1");
+        assert_eq!(l[0].sender_name, "Ravi");
+        assert_eq!(l[0].sender_addressing, "+919000000001");
+        assert!(l[0].subject.contains("sender_addressing='+15550001'"));
+        assert_eq!(reply_address(&l, "Mom", "hi"), None);
     }
 
     /// A reply goes to the one sender the notification was from, by name or by number, and to

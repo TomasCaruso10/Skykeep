@@ -8,6 +8,7 @@
 //! (windows.rs), except the server's connections, each served on a thread of its own.
 
 use crate::map::{Client, Link, MAS};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use windows::core::GUID;
 use windows::Devices::Bluetooth::Rfcomm::{RfcommServiceId, RfcommServiceProvider};
@@ -84,7 +85,7 @@ async fn classic(name: &str) -> Option<BluetoothDevice> {
         .await
         .ok()?;
     for info in infos {
-        if info.Name().ok()? != name {
+        if info.Name().map_or(true, |n| n != name) {
             continue;
         }
         if let Ok(op) = BluetoothDevice::FromIdAsync(&info.Id().ok()?) {
@@ -108,12 +109,15 @@ pub async fn open(name: &str) -> crate::map::Result<Client<Rfcomm>> {
         .map_err(fail)?
         .await
         .map_err(fail)?;
-    let service = found
-        .Services()
-        .map_err(fail)?
-        .into_iter()
-        .next()
-        .ok_or(crate::map::Error::Refused(0xC3))?;
+    let service =
+        found
+            .Services()
+            .map_err(fail)?
+            .into_iter()
+            .next()
+            .ok_or(crate::map::Error::Garbled(
+                "the iPhone offers no message service here",
+            ))?;
     let socket = StreamSocket::new().map_err(fail)?;
     socket
         .ConnectAsync(
@@ -162,11 +166,21 @@ pub async fn reply(name: &str, from: &str, said: &str, text: &str) -> Result<(),
 pub struct Offered {
     provider: RfcommServiceProvider,
     _listener: StreamSocketListener,
+    /// The connections being served, closed with it, so no thread is left waiting on one.
+    open: Arc<Mutex<Vec<StreamSocket>>>,
 }
 
 impl Drop for Offered {
     fn drop(&mut self) {
         let _ = self.provider.StopAdvertising();
+        for socket in self
+            .open
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .drain(..)
+        {
+            let _ = socket.Close();
+        }
     }
 }
 
@@ -174,10 +188,15 @@ pub async fn offer_notifications() -> Option<Offered> {
     let id = RfcommServiceId::FromUuid(GUID::from_u128(MNS)).ok()?;
     let provider = RfcommServiceProvider::CreateAsync(&id).ok()?.await.ok()?;
     let listener = StreamSocketListener::new().ok()?;
+    let open: Arc<Mutex<Vec<StreamSocket>>> = Arc::default();
+    let kept = Arc::clone(&open);
     let handler = TypedEventHandler::new(
-        |_: windows::core::Ref<StreamSocketListener>,
-         args: windows::core::Ref<StreamSocketListenerConnectionReceivedEventArgs>| {
+        move |_: windows::core::Ref<StreamSocketListener>,
+              args: windows::core::Ref<StreamSocketListenerConnectionReceivedEventArgs>| {
             let socket = args.ok()?.Socket()?;
+            kept.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(socket.clone());
             std::thread::spawn(move || serve(socket));
             Ok(())
         },
@@ -213,6 +232,7 @@ pub async fn offer_notifications() -> Option<Offered> {
     Some(Offered {
         provider,
         _listener: listener,
+        open,
     })
 }
 

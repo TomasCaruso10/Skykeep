@@ -216,7 +216,12 @@ impl Supervisor {
     ) -> bool {
         self.find_target().await;
         self.refresh().await;
-        if self.notifications_served.is_none() {
+        // Offered again if it ended (bluetoothd let it go).
+        if self
+            .notifications_served
+            .as_ref()
+            .is_none_or(|t| t.is_finished())
+        {
             if let Some(mut offered) = crate::linux_map::offer_notifications(&self.session_bt).await
             {
                 self.notifications_served = Some(tokio::spawn(async move {
