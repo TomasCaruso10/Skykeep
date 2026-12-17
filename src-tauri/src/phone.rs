@@ -36,6 +36,10 @@ pub struct PhoneView {
     /// This computer can see what is copied on it with no window focused: copies go to the
     /// iPhone. Without it (GNOME), only the iPhone's copies come here.
     pub clipboard_sends: bool,
+    /// Files from the iPhone through iCloud Drive (phone_inbox.rs) are taken.
+    pub inbox: bool,
+    /// The folder in iCloud Drive they are saved into on the iPhone: "To <this computer>".
+    pub inbox_folder: String,
 }
 
 /// A press on an iPhone notification's button, handed over on a command line (Windows: a toast's
@@ -137,6 +141,8 @@ mod imp {
         v.snap = std::env::var_os("SNAP_NAME").is_some();
         v.clipboard = crate::phone_clipboard::is_on();
         v.clipboard_sends = crate::phone_clipboard::watchable();
+        v.inbox = crate::phone_inbox::is_on();
+        v.inbox_folder = crate::phone_inbox::folder_name();
         v
     }
 
@@ -755,6 +761,35 @@ pub async fn phone_clipboard_set_enabled(
             crate::phone_clipboard::start(&app);
         } else {
             crate::phone_clipboard::stop(&app);
+        }
+    }
+    let _ = app.emit("quince://phone", phone_view());
+    Ok(phone_view())
+}
+
+/// Files from the iPhone through iCloud Drive, on or off, kept across restarts. Needs no
+/// Bluetooth either.
+#[tauri::command]
+pub async fn phone_inbox_set_enabled(
+    on: bool,
+    app: AppHandle,
+    data: State<'_, Data>,
+) -> Result<PhoneView, String> {
+    {
+        let mut l = data.0.lock().await;
+        #[cfg(any(target_os = "linux", windows))]
+        let key = crate::phone_inbox::ENABLED;
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let key = "settings.phone.inbox";
+        l.set_state(key, if on { "1" } else { "0" })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        if on {
+            crate::phone_inbox::start(&app);
+        } else {
+            crate::phone_inbox::stop();
         }
     }
     let _ = app.emit("quince://phone", phone_view());

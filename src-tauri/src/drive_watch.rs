@@ -104,7 +104,17 @@ pub async fn watch(app: tauri::AppHandle, client: Arc<Mutex<Client>>) {
                 Some(next)
             }
         };
-        let wait = backoff.unwrap_or_else(|| poll_every(presence_for(&app, DRIVE_WINDOWS)));
+        let wait = backoff.unwrap_or_else(|| {
+            let every = poll_every(presence_for(&app, DRIVE_WINDOWS));
+            // Files sent from the iPhone are waited for (phone_inbox.rs): asked more often.
+            #[cfg(any(target_os = "linux", windows))]
+            let every = if crate::phone_inbox::is_on() {
+                every.min(crate::power::pace(crate::phone_inbox::LOOK_EVERY, false))
+            } else {
+                every
+            };
+            every
+        });
         sleep_or_wake(wait, &mut woken).await;
     }
 }

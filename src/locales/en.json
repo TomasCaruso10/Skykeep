@@ -2525,6 +2525,12 @@
       "stepPaste": "Make a shortcut “Paste from PC”: Find Reminders where List is “Skykeep Clipboard” and Title is “From PC”, then Get Details of Reminders (Notes), then Copy to Clipboard.",
       "stepBackTap": "In Settings › Accessibility › Touch › Back Tap, set Double Tap to “Copy to PC” and Triple Tap to “Paste from PC”.",
       "receiveOnly": "This desktop doesn't let apps see what you copy, so copies made here can't go to your iPhone. Copies from your iPhone still arrive."
+    },
+    "inbox": {
+      "title": "Files from iPhone",
+      "hint": "Send files from your iPhone to this computer through iCloud, from anywhere. Nothing to install.",
+      "stepSave": "On your iPhone, tap Share, then Save to Files, and choose iCloud Drive › {folder}.",
+      "stepArrive": "Within seconds it's in Downloads here, and it leaves iCloud Drive. Photos in iCloud Photos come to Photos by themselves."
     }
   }
 }

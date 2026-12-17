@@ -68,6 +68,15 @@ export function IPhonePane() {
     }
     setBusy(false);
   };
+  const toggleInbox = async () => {
+    setBusy(true);
+    try {
+      setView(await phoneApi.setInbox(!view.inbox));
+    } catch (e) {
+      toast({ message: messageOf(e), tone: "error" });
+    }
+    setBusy(false);
+  };
   const status = view.status;
   // Windows pairs in its own Bluetooth settings (opened by Pair), not by this computer finding the iPhone.
   const line = status === "pairing" && onWindows ? t("phone.status.pairingWindows") : status ? t(`phone.status.${status}` as Key) : "";
@@ -194,6 +203,32 @@ export function IPhonePane() {
             {!view.clipboardSends && (
               <span className="settings-hint">{t("phone.clipboard.receiveOnly")}</span>
             )}
+          </section>
+        )}
+        <div className="settings-group">
+          <div className="settings-row">
+            <span className="settings-label settings-stack">
+              {t("phone.inbox.title")}
+              <span className="settings-hint">{t("phone.inbox.hint")}</span>
+            </span>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={view.inbox}
+              aria-label={t("phone.inbox.title")}
+              disabled={busy}
+              onClick={() => void toggleInbox()}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
+        </div>
+        {view.inbox && (
+          <section className="phone-steps" aria-label={t("phone.inbox.title")}>
+            <ol>
+              <li>{t("phone.inbox.stepSave", { folder: view.inboxFolder })}</li>
+              <li>{t("phone.inbox.stepArrive")}</li>
+            </ol>
           </section>
         )}
       </div>

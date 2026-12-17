@@ -112,6 +112,12 @@ pub fn arrived(app: &AppHandle, args: &[String], cwd: &Path, this_launch: bool) 
         crate::phone::on_asked(app, asked);
         return true;
     }
+    // A press on a received file's toast (Windows): opened or shown in its folder.
+    #[cfg(any(target_os = "linux", windows))]
+    if let Some((key, action)) = crate::phone_inbox::asked(args) {
+        crate::phone_inbox::on_asked(app, key, &action);
+        return true;
+    }
     // A press on a reminder's or an event's toast (Windows): answered here, whether it started
     // Skykeep or was handed to the copy running, with no window unless it was to open one.
     if let Some(asked) = crate::alerts::asked(args) {

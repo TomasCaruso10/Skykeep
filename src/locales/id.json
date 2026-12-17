@@ -2525,6 +2525,12 @@
       "stepPaste": "Buat pintasan “Tempel dari PC”: Cari Pengingat dengan Daftar “Skykeep Clipboard” dan Judul “From PC”, lalu Dapatkan Detail Pengingat (Catatan), lalu Salin ke Papan Klip.",
       "stepBackTap": "Di Pengaturan › Aksesibilitas › Sentuh › Ketuk Belakang, atur Ketuk Dua Kali ke “Salin ke PC” dan Ketuk Tiga Kali ke “Tempel dari PC”.",
       "receiveOnly": "Desktop ini tidak mengizinkan app melihat yang Anda salin, jadi salinan dari sini tidak bisa ke iPhone. Salinan dari iPhone tetap masuk."
+    },
+    "inbox": {
+      "title": "File dari iPhone",
+      "hint": "Kirim file dari iPhone ke komputer ini lewat iCloud, dari mana saja. Tidak perlu memasang apa pun.",
+      "stepSave": "Di iPhone, ketuk Bagikan, lalu Simpan ke File, dan pilih iCloud Drive › {folder}.",
+      "stepArrive": "Dalam hitungan detik file ada di Unduhan di sini, dan keluar dari iCloud Drive. Foto di Foto iCloud masuk ke Foto dengan sendirinya."
     }
   }
 }

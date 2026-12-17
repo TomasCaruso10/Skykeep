@@ -2525,6 +2525,12 @@
       "stepPaste": "Erstelle den Kurzbefehl „Vom PC einsetzen“: „Erinnerungen suchen“, wo Liste „Skykeep Clipboard“ und Titel „From PC“ ist, dann „Details von Erinnerungen abrufen“ (Notizen), dann „In Zwischenablage kopieren“.",
       "stepBackTap": "Lege unter Einstellungen › Bedienungshilfen › Tippen › Auf Rückseite tippen für „Doppeltippen“ „Zum PC kopieren“ und für „Dreifachtippen“ „Vom PC einsetzen“ fest.",
       "receiveOnly": "Dieser Desktop lässt Apps nicht sehen, was du kopierst, daher können Kopien von hier nicht auf dein iPhone. Kopien vom iPhone kommen weiterhin an."
+    },
+    "inbox": {
+      "title": "Dateien vom iPhone",
+      "hint": "Sende Dateien von deinem iPhone über iCloud an diesen Computer, von überall. Nichts zu installieren.",
+      "stepSave": "Tippe auf dem iPhone auf „Teilen“, dann auf „In Dateien sichern“, und wähle iCloud Drive › {folder}.",
+      "stepArrive": "Nach Sekunden ist sie hier in „Downloads“ und verlässt iCloud Drive. Fotos aus iCloud-Fotos kommen von selbst in „Fotos“."
     }
   }
 }

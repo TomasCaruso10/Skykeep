@@ -2525,6 +2525,12 @@
       "stepPaste": "Crea un atajo “Pegar del PC”: Buscar recordatorios donde Lista es “Skykeep Clipboard” y Título es “From PC”, luego Obtener detalles de recordatorios (Notas) y luego Copiar al portapapeles.",
       "stepBackTap": "En Ajustes › Accesibilidad › Tocar › Tocar atrás, asigna “Copiar al PC” a Doble toque y “Pegar del PC” a Triple toque.",
       "receiveOnly": "Este escritorio no deja que las apps vean lo que copias, así que lo copiado aquí no puede ir a tu iPhone. Lo copiado en el iPhone sigue llegando."
+    },
+    "inbox": {
+      "title": "Archivos del iPhone",
+      "hint": "Envía archivos de tu iPhone a este ordenador a través de iCloud, desde cualquier lugar. Nada que instalar.",
+      "stepSave": "En el iPhone, toca Compartir, luego Guardar en Archivos, y elige iCloud Drive › {folder}.",
+      "stepArrive": "En segundos está aquí en Descargas y sale de iCloud Drive. Las fotos de Fotos en iCloud llegan solas a Fotos."
     }
   }
 }

@@ -175,6 +175,10 @@ words! {
     // A one-time code from the iPhone, copied (and the notification cleared there): the code itself
     // in the button, so it can be read before it is pressed.
     COPY_CODE = ["Copy {code}", "{code} kopieren", "复制 {code}", "Salin {code}", "Copier {code}", "拷貝 {code}", "Copiar {code}"];
+    // Files sent from the iPhone through iCloud Drive, saved here (phone_inbox.rs).
+    SAVED_TO_DOWNLOADS = ["Saved to Downloads", "In „Downloads“ gesichert", "已存储到“下载”", "Disimpan ke Unduhan", "Enregistré dans Téléchargements", "已儲存到「下載項目」", "Guardado en Descargas"];
+    SHOW_IN_FOLDER = ["Show in Folder", "Im Ordner zeigen", "在文件夹中显示", "Tampilkan di Folder", "Afficher dans le dossier", "在檔案夾中顯示", "Mostrar en la carpeta"];
+    N_FILES = ["{n} files", "{n} Dateien", "{n} 个文件", "{n} file", "{n} fichiers", "{n} 個檔案", "{n} archivos"];
     MARK_COMPLETED = ["Mark as Completed", "Als erledigt markieren", "标记为已完成", "Tandai sebagai Selesai", "Marquer comme terminé", "標示為已完成", "Marcar como completado"];
     REMIND_HOUR = ["Remind Me in 1 Hour", "In 1 Stunde erinnern", "1 小时后提醒我", "Ingatkan dalam 1 Jam", "Me le rappeler dans 1 heure", "1 小時後提醒我", "Recordármelo en 1 hora"];
     REMIND_TOMORROW = ["Remind Me Tomorrow", "Morgen erinnern", "明天提醒我", "Ingatkan Besok", "Me le rappeler demain", "明天提醒我", "Recordármelo mañana"];

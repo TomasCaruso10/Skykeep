@@ -631,7 +631,7 @@ fn folder_name() -> String {
     format!("From {}", computer_name())
 }
 
-fn computer_name() -> String {
+pub(crate) fn computer_name() -> String {
     #[cfg(windows)]
     let name = std::env::var("COMPUTERNAME").ok();
     #[cfg(not(windows))]
