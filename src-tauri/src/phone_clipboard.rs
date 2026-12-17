@@ -279,15 +279,11 @@ async fn take_from_iphone(app: &AppHandle) {
     let taken = delete(app, |r| r.title != FROM_PC).await;
     // The newest last; a reminder's notes are its text when it has any, else its title (a
     // Shortcut's "Add New Reminder" puts what it is given in the title).
-    let Some(text) = taken
-        .into_iter()
-        .rev()
-        .find_map(|r| {
-            r.notes
-                .filter(|n| !n.trim().is_empty())
-                .or_else(|| Some(r.title).filter(|t| !t.trim().is_empty()))
-        })
-    else {
+    let Some(text) = taken.into_iter().rev().find_map(|r| {
+        r.notes
+            .filter(|n| !n.trim().is_empty())
+            .or_else(|| Some(r.title).filter(|t| !t.trim().is_empty()))
+    }) else {
         return;
     };
     remember(&text);
