@@ -2516,6 +2516,15 @@
       "recovering": "Bluetooth wird zurückgesetzt …",
       "pairingWindows": "Wähle in den geöffneten Bluetooth-Einstellungen „Gerät hinzufügen“ › Bluetooth und dann dein iPhone, während dort Einstellungen › Bluetooth offen ist. Bestätige den Code auf beiden."
     },
-    "snapConnect": "Skykeep aus dem Snap Store braucht die Erlaubnis, Bluetooth zu nutzen. Führe dies einmal im Terminal aus und schalte dies dann wieder ein:"
+    "snapConnect": "Skykeep aus dem Snap Store braucht die Erlaubnis, Bluetooth zu nutzen. Führe dies einmal im Terminal aus und schalte dies dann wieder ein:",
+    "clipboard": {
+      "title": "Kopieren und Einsetzen mit dem iPhone",
+      "hint": "Auf dem iPhone kopieren und hier einsetzen oder umgekehrt, über iCloud. Kein Bluetooth nötig.",
+      "setup": "Einmalig auf dem iPhone in der App „Kurzbefehle“:",
+      "stepCopy": "Erstelle den Kurzbefehl „Zum PC kopieren“: „Zwischenablage abrufen“, dann „Neue Erinnerung hinzufügen“ damit in der Liste „Skykeep Clipboard“.",
+      "stepPaste": "Erstelle den Kurzbefehl „Vom PC einsetzen“: „Erinnerungen suchen“, wo Liste „Skykeep Clipboard“ und Titel „From PC“ ist, dann „Details von Erinnerungen abrufen“ (Notizen), dann „In Zwischenablage kopieren“.",
+      "stepBackTap": "Lege unter Einstellungen › Bedienungshilfen › Tippen › Auf Rückseite tippen für „Doppeltippen“ „Zum PC kopieren“ und für „Dreifachtippen“ „Vom PC einsetzen“ fest.",
+      "receiveOnly": "Dieser Desktop lässt Apps nicht sehen, was du kopierst, daher können Kopien von hier nicht auf dein iPhone. Kopien vom iPhone kommen weiterhin an."
+    }
   }
 }

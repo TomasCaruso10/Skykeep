@@ -1876,10 +1876,15 @@ export type PhoneView = {
   code: string | null;
   /** Installed as a Snap: Bluetooth needs `snap connect skykeep:bluez` once. */
   snap: boolean;
+  /** Copy and paste with the iPhone through iCloud is on. */
+  clipboard: boolean;
+  /** This computer's copies can go to the iPhone (not on GNOME, which offers no way to watch them). */
+  clipboardSends: boolean;
 };
 export const phoneApi = {
   view: () => invoke<PhoneView>("phone_view"),
   setEnabled: (on: boolean) => invoke<PhoneView>("phone_set_enabled", { on }),
   pair: () => invoke<void>("phone_pair"),
   cancelPair: () => invoke<void>("phone_cancel_pair"),
+  setClipboard: (on: boolean) => invoke<PhoneView>("phone_clipboard_set_enabled", { on }),
 };

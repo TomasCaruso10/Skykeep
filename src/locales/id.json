@@ -2516,6 +2516,15 @@
       "recovering": "Mengatur ulang Bluetooth…",
       "pairingWindows": "Di pengaturan Bluetooth yang terbuka, pilih Tambahkan perangkat › Bluetooth, lalu pilih iPhone Anda dengan Pengaturan › Bluetooth terbuka di sana. Konfirmasikan kode di keduanya."
     },
-    "snapConnect": "Skykeep dari Snap Store memerlukan izin untuk memakai Bluetooth. Jalankan ini sekali di terminal, lalu nyalakan lagi:"
+    "snapConnect": "Skykeep dari Snap Store memerlukan izin untuk memakai Bluetooth. Jalankan ini sekali di terminal, lalu nyalakan lagi:",
+    "clipboard": {
+      "title": "Salin dan Tempel dengan iPhone",
+      "hint": "Salin di iPhone dan tempel di sini, atau sebaliknya, melalui iCloud. Tanpa Bluetooth.",
+      "setup": "Sekali saja, di iPhone, di app Pintasan:",
+      "stepCopy": "Buat pintasan “Salin ke PC”: Dapatkan Papan Klip, lalu Tambah Pengingat Baru dengannya di daftar “Skykeep Clipboard”.",
+      "stepPaste": "Buat pintasan “Tempel dari PC”: Cari Pengingat dengan Daftar “Skykeep Clipboard” dan Judul “From PC”, lalu Dapatkan Detail Pengingat (Catatan), lalu Salin ke Papan Klip.",
+      "stepBackTap": "Di Pengaturan › Aksesibilitas › Sentuh › Ketuk Belakang, atur Ketuk Dua Kali ke “Salin ke PC” dan Ketuk Tiga Kali ke “Tempel dari PC”.",
+      "receiveOnly": "Desktop ini tidak mengizinkan app melihat yang Anda salin, jadi salinan dari sini tidak bisa ke iPhone. Salinan dari iPhone tetap masuk."
+    }
   }
 }

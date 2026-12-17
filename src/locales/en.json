@@ -2516,6 +2516,15 @@
       "recovering": "Resetting Bluetooth…",
       "pairingWindows": "In the Bluetooth settings that opened, choose Add device › Bluetooth, then pick your iPhone with its Settings › Bluetooth open. Confirm the code on both."
     },
-    "snapConnect": "Skykeep from the Snap Store needs permission to use Bluetooth. Run this once in a terminal, then turn this on again:"
+    "snapConnect": "Skykeep from the Snap Store needs permission to use Bluetooth. Run this once in a terminal, then turn this on again:",
+    "clipboard": {
+      "title": "Copy and Paste with iPhone",
+      "hint": "Copy on your iPhone and paste here, or the other way round, through iCloud. No Bluetooth needed.",
+      "setup": "Once, on your iPhone, in the Shortcuts app:",
+      "stepCopy": "Make a shortcut “Copy to PC”: Get Clipboard, then Add New Reminder with it in the list “Skykeep Clipboard”.",
+      "stepPaste": "Make a shortcut “Paste from PC”: Find Reminders where List is “Skykeep Clipboard” and Title is “From PC”, then Get Details of Reminders (Notes), then Copy to Clipboard.",
+      "stepBackTap": "In Settings › Accessibility › Touch › Back Tap, set Double Tap to “Copy to PC” and Triple Tap to “Paste from PC”.",
+      "receiveOnly": "This desktop doesn't let apps see what you copy, so copies made here can't go to your iPhone. Copies from your iPhone still arrive."
+    }
   }
 }

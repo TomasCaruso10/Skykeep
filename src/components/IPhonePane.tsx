@@ -3,7 +3,9 @@
  * installed on the iPhone (src-tauri/src/phone.rs, crates/quince-phone). One switch, then the
  * iPhone itself as System Settings' Bluetooth pane shows a device: its name, its battery, and a
  * line that says only what is true — "Notifications arriving" only when they are, never just
- * because Bluetooth is linked — and, for every other state, what to do about it.
+ * because Bluetooth is linked — and, for every other state, what to do about it. Under it, copy
+ * and paste with the iPhone, which goes through iCloud and needs no Bluetooth
+ * (src-tauri/src/phone_clipboard.rs).
  */
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
@@ -52,6 +54,15 @@ export function IPhonePane() {
     setBusy(true);
     try {
       setView(await phoneApi.setEnabled(!view.enabled));
+    } catch (e) {
+      toast({ message: messageOf(e), tone: "error" });
+    }
+    setBusy(false);
+  };
+  const toggleClipboard = async () => {
+    setBusy(true);
+    try {
+      setView(await phoneApi.setClipboard(!view.clipboard));
     } catch (e) {
       toast({ message: messageOf(e), tone: "error" });
     }
@@ -151,6 +162,37 @@ export function IPhonePane() {
                   </button>
                 )}
               </div>
+            )}
+          </section>
+        )}
+        <div className="settings-group">
+          <div className="settings-row">
+            <span className="settings-label settings-stack">
+              {t("phone.clipboard.title")}
+              <span className="settings-hint">{t("phone.clipboard.hint")}</span>
+            </span>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={view.clipboard}
+              aria-label={t("phone.clipboard.title")}
+              disabled={busy}
+              onClick={() => void toggleClipboard()}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
+        </div>
+        {view.clipboard && (
+          <section className="phone-steps" aria-label={t("phone.clipboard.setup")}>
+            <span className="settings-hint">{t("phone.clipboard.setup")}</span>
+            <ol>
+              <li>{t("phone.clipboard.stepCopy")}</li>
+              <li>{t("phone.clipboard.stepPaste")}</li>
+              <li>{t("phone.clipboard.stepBackTap")}</li>
+            </ol>
+            {!view.clipboardSends && (
+              <span className="settings-hint">{t("phone.clipboard.receiveOnly")}</span>
             )}
           </section>
         )}

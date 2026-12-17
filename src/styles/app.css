@@ -2257,6 +2257,9 @@
 .phone-code-row { flex-direction: column; align-items: flex-start; gap: 4px; }
 .phone-code { font-size: var(--t-24, 24px); font-weight: 650; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
 /* A Snap's one command to let Skykeep use Bluetooth, to copy. */
+.phone-steps { display: flex; flex-direction: column; gap: 8px; margin: 0 14px; }
+.phone-steps ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: var(--t-13); line-height: 1.45; color: var(--text); }
+.phone-steps li::marker { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .phone-snap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 14px; }
 .phone-snap .settings-hint { flex: 1 1 100%; }
 .phone-command {

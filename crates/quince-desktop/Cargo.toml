@@ -33,6 +33,10 @@ async-io = "2"
 gtk = "0.18"
 gdk = "0.18"
 glib = "0.18"
+# The clipboard with no window focused, for copying with the iPhone (wl_clipboard.rs).
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 [target.'cfg(windows)'.dependencies]
 # Windows Hello's answer (hello.rs).

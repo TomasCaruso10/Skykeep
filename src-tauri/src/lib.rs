@@ -56,6 +56,8 @@ mod notes_cmds;
 mod outbox;
 mod phone;
 #[cfg(any(target_os = "linux", windows))]
+mod phone_clipboard;
+#[cfg(any(target_os = "linux", windows))]
 mod phone_icons;
 #[cfg(target_os = "linux")]
 mod phone_media;
@@ -8656,6 +8658,7 @@ macro_rules! with_commands {
                 reminders_cmds::reminder_sections_order,
                 phone::phone_view,
                 phone::phone_set_enabled,
+                phone::phone_clipboard_set_enabled,
                 phone::phone_pair,
                 phone::phone_cancel_pair,
                 reminders_cmds::reminder_section_move,
@@ -9336,6 +9339,12 @@ pub fn run(context: fn() -> tauri::Context<tauri::Wry>) {
             alerts::spawn_events(app.handle().clone());
             // The iPhone's notifications, when the person turned them on (phone.rs).
             phone::resume(app.handle());
+            // Copy and paste with the iPhone, when turned on (phone_clipboard.rs).
+            #[cfg(any(target_os = "linux", windows))]
+            {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move { phone_clipboard::resume(&handle).await });
+            }
             backup::init(app.handle());
             #[cfg(windows)]
             {

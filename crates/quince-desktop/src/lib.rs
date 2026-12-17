@@ -37,4 +37,6 @@ pub mod system;
 pub mod timing;
 #[cfg(any(windows, test))]
 pub mod win_events;
+#[cfg(target_os = "linux")]
+pub mod wl_clipboard;
 pub mod words;

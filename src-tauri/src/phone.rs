@@ -31,6 +31,11 @@ pub struct PhoneView {
     /// Installed as a Snap: Bluetooth is a permission connected once by hand
     /// (`snap connect skykeep:bluez`), and the window says so where it would say "off".
     pub snap: bool,
+    /// Copy and paste with the iPhone through iCloud (phone_clipboard.rs) is on.
+    pub clipboard: bool,
+    /// This computer can see what is copied on it with no window focused: copies go to the
+    /// iPhone. Without it (GNOME), only the iPhone's copies come here.
+    pub clipboard_sends: bool,
 }
 
 /// A press on an iPhone notification's button, handed over on a command line (Windows: a toast's
@@ -81,6 +86,12 @@ pub fn media(remote: quince_phone::ams::Remote) {
     let _ = remote;
 }
 
+/// Text on this computer's clipboard (phone_clipboard.rs: what the iPhone copied).
+#[cfg(any(target_os = "linux", windows))]
+pub fn copy_text(app: &AppHandle, text: String) {
+    desk::copy(app, text);
+}
+
 /// A press handed over: acted on, as the same press on Linux would be.
 pub fn on_asked(app: &AppHandle, asked: Asked) {
     #[cfg(any(target_os = "linux", windows))]
@@ -124,6 +135,8 @@ mod imp {
             |r| r.view.clone(),
         );
         v.snap = std::env::var_os("SNAP_NAME").is_some();
+        v.clipboard = crate::phone_clipboard::is_on();
+        v.clipboard_sends = crate::phone_clipboard::watchable();
         v
     }
 
@@ -529,6 +542,11 @@ mod desk {
 
     /// Text on the desktop's clipboard, through GTK on its own thread (Wayland and X11 alike).
     pub fn copy(app: &AppHandle, text: String) {
+        // With no window of ours focused, Wayland takes a clipboard only from a clipboard
+        // manager's protocol (wl_clipboard.rs); GTK's is for X11 and GNOME.
+        if quince_desktop::wl_clipboard::set_text(text.clone()) {
+            return;
+        }
         let _ = app.run_on_main_thread(move || {
             gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&text);
         });
@@ -708,6 +726,35 @@ pub async fn phone_set_enabled(
             imp::start(&app);
         } else {
             imp::stop(&app);
+        }
+    }
+    let _ = app.emit("quince://phone", phone_view());
+    Ok(phone_view())
+}
+
+/// Copy and paste with the iPhone through iCloud, on or off, kept across restarts. Needs no
+/// Bluetooth: it works with the notifications off.
+#[tauri::command]
+pub async fn phone_clipboard_set_enabled(
+    on: bool,
+    app: AppHandle,
+    data: State<'_, Data>,
+) -> Result<PhoneView, String> {
+    {
+        let mut l = data.0.lock().await;
+        #[cfg(any(target_os = "linux", windows))]
+        let key = crate::phone_clipboard::ENABLED;
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let key = "settings.phone.clipboard";
+        l.set_state(key, if on { "1" } else { "0" })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        if on {
+            crate::phone_clipboard::start(&app);
+        } else {
+            crate::phone_clipboard::stop(&app);
         }
     }
     let _ = app.emit("quince://phone", phone_view());

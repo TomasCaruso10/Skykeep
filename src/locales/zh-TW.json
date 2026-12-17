@@ -2516,6 +2516,15 @@
       "recovering": "正在重置藍牙…",
       "pairingWindows": "在開啟的藍牙設定中選擇「新增裝置 › 藍牙」，然後在 iPhone 開啟「設定 › 藍牙」的同時選擇你的 iPhone。在兩台裝置上確認代碼。"
     },
-    "snapConnect": "來自 Snap Store 的 Skykeep 需要使用藍牙的權限。請在終端機中執行一次以下指令，然後重新開啟此選項："
+    "snapConnect": "來自 Snap Store 的 Skykeep 需要使用藍牙的權限。請在終端機中執行一次以下指令，然後重新開啟此選項：",
+    "clipboard": {
+      "title": "與 iPhone 拷貝和貼上",
+      "hint": "在 iPhone 上拷貝、在這裡貼上，或反過來，透過 iCloud。不需要藍牙。",
+      "setup": "在 iPhone 的「捷徑」App 中設定一次：",
+      "stepCopy": "建立捷徑「拷貝到電腦」：「取得剪貼板」，然後用它「加入新的提醒事項」到列表「Skykeep Clipboard」。",
+      "stepPaste": "建立捷徑「從電腦貼上」：「尋找提醒事項」，條件為列表是「Skykeep Clipboard」且標題是「From PC」，然後「取得提醒事項的詳細資訊」（備忘錄），然後「拷貝到剪貼板」。",
+      "stepBackTap": "在「設定」›「輔助使用」›「觸控」›「背面輕點」中，將「點兩下」設為「拷貝到電腦」，「點三下」設為「從電腦貼上」。",
+      "receiveOnly": "此桌面不允許 App 查看你拷貝的內容，因此這裡拷貝的內容無法傳到 iPhone。iPhone 上拷貝的內容仍會傳到這裡。"
+    }
   }
 }

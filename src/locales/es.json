@@ -2516,6 +2516,15 @@
       "recovering": "Restableciendo el Bluetooth…",
       "pairingWindows": "En los ajustes de Bluetooth que se han abierto, elige Agregar dispositivo › Bluetooth y luego tu iPhone, con Ajustes › Bluetooth abierto en él. Confirma el código en los dos."
     },
-    "snapConnect": "Skykeep de la Snap Store necesita permiso para usar el Bluetooth. Ejecuta esto una vez en un terminal y vuelve a activarlo:"
+    "snapConnect": "Skykeep de la Snap Store necesita permiso para usar el Bluetooth. Ejecuta esto una vez en un terminal y vuelve a activarlo:",
+    "clipboard": {
+      "title": "Copiar y pegar con el iPhone",
+      "hint": "Copia en el iPhone y pega aquí, o al revés, a través de iCloud. No necesita Bluetooth.",
+      "setup": "Una vez, en el iPhone, en la app Atajos:",
+      "stepCopy": "Crea un atajo “Copiar al PC”: Obtener portapapeles y luego Añadir recordatorio nuevo con él en la lista “Skykeep Clipboard”.",
+      "stepPaste": "Crea un atajo “Pegar del PC”: Buscar recordatorios donde Lista es “Skykeep Clipboard” y Título es “From PC”, luego Obtener detalles de recordatorios (Notas) y luego Copiar al portapapeles.",
+      "stepBackTap": "En Ajustes › Accesibilidad › Tocar › Tocar atrás, asigna “Copiar al PC” a Doble toque y “Pegar del PC” a Triple toque.",
+      "receiveOnly": "Este escritorio no deja que las apps vean lo que copias, así que lo copiado aquí no puede ir a tu iPhone. Lo copiado en el iPhone sigue llegando."
+    }
   }
 }
