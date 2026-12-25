@@ -1,0 +1,28 @@
+[package]
+name = "quince-headless"
+version = "0.2.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "skykeep-headless"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+jiff = "0.2.37"
+quince-icloud = { path = "../quince-icloud" }
+quince-auth = { path = "../quince-auth" }
+quince-connect = { path = "../quince-connect", features = ["urgent-reminders"] }
+quince-core = { path = "../quince-core" }
+quince-sync = { path = "../quince-sync" }
+rpassword = "7"
+tokio.workspace = true
+zeroize = "1"
+
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

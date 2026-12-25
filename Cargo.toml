@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["probe", "crates/quince-mobile", "crates/quince-auth", "crates/quince-core", "crates/quince-icloud", "crates/quince-media", "crates/quince-vfs", "crates/quince-thumbs", "crates/quince-sync", "crates/quince-backup", "crates/quince-record", "crates/quince-connect", "crates/uniffi-bindgen", "crates/quince-desktop", "crates/quince-phone", "src-tauri"]
+members = ["probe", "crates/quince-mobile", "crates/quince-auth", "crates/quince-core", "crates/quince-icloud", "crates/quince-media", "crates/quince-vfs", "crates/quince-thumbs", "crates/quince-sync", "crates/quince-backup", "crates/quince-record", "crates/quince-connect", "crates/quince-headless", "crates/uniffi-bindgen", "crates/quince-desktop", "crates/quince-phone", "src-tauri"]
 
 [workspace.package]
 edition = "2021"

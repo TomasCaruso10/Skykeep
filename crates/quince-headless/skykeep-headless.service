@@ -1,0 +1,14 @@
+[Unit]
+Description=Skykeep headless iCloud MCP host
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/skykeep-headless online %h/.local/state/skykeep-headless
+UMask=0077
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=yes
+LimitCORE=0
+
+[Install]
+WantedBy=default.target

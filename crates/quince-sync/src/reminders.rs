@@ -723,6 +723,15 @@ pub async fn send(
             r::set_completed_cloudkit(http, root, params, &reminder, d.done).await
         }
         "create" => {
+            if serde_json::from_str::<serde_json::Value>(&p.payload)
+                .map_err(|e| unreadable(&e))?
+                .get("urgent")
+                .is_some()
+            {
+                return Err(Error::Refused(
+                    "Urgent alarms need an urgent-capable sender.".into(),
+                ));
+            }
             let c: Create = serde_json::from_str(&p.payload).map_err(|e| unreadable(&e))?;
             r::create_cloudkit_named(
                 http,

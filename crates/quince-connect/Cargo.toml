@@ -9,6 +9,9 @@ license.workspace = true
 # The broker that decides and records what each may do (in the app's process), the private
 # channel to it, and `skykeep mcp`, the stdio MCP server an AI app starts. Nothing in it knows
 # about a window: the app hands the broker its library and is told what to show.
+[features]
+urgent-reminders = []
+
 [dependencies]
 quince-core = { path = "../quince-core" }
 quince-sync = { path = "../quince-sync" }
@@ -23,7 +26,7 @@ uuid.workspace = true
 sha2 = "0.10"
 # The official MCP SDK, server side over stdio only. Without its default features: chrono
 # (RUSTSEC-2026-0543) and the macros are not needed; tools are listed and called by hand.
-rmcp = { version = "3.13", default-features = false, features = ["server", "transport-io"] }
+rmcp = { version = "3.13", default-features = false, features = ["server", "transport-io", "elicitation"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

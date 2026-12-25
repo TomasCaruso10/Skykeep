@@ -69,6 +69,15 @@ const USED_EVERY: i64 = 60;
 pub trait Host: Send + Sync + 'static {
     /// The library, shared with the app's windows and its sync.
     fn library(&self) -> &LibraryLock;
+    /// Opt in only for an operator-provisioned interactive connection. The MCP
+    /// client, not the model, must faithfully relay the human's decision.
+    /// Desktop approvals never trust the channel for decisions.
+    fn mcp_confirmations(&self, client: &str) -> bool {
+        self.interactive_list(client).is_some()
+    }
+    fn interactive_list(&self, _client: &str) -> Option<&str> {
+        None
+    }
     /// Changes were queued (or taken back) in these services: send them, and show them in any
     /// window open on them.
     fn changed(&self, services: &[&str]);
@@ -143,6 +152,7 @@ pub struct ApprovalView {
 pub struct Session {
     pub id: String,
     pub client_id: String,
+    prompt: Option<(u64, mpsc::Sender<Response>)>,
 }
 
 /// The person's answer to a change.
@@ -169,6 +179,8 @@ struct ClientState {
 
 /// A change waiting for the person: whose, and who to tell.
 struct Waiter {
+    // Issued by the broker, tied to this socket, consumed at most once.
+    challenge: Option<(String, String)>,
     client: String,
     tx: oneshot::Sender<Decided>,
 }
@@ -541,8 +553,27 @@ impl<H: Host> Broker<H> {
         {
             while requests.try_join_next().is_some() {}
             handles.retain(|_, h| !h.is_finished());
+            if request.v != protocol::VERSION {
+                break;
+            }
             let Request { id, call, .. } = request;
             let (name, arguments) = match call {
+                Call::Decision { challenge, allow } => {
+                    let target = lock(&self.waiting).iter_mut().find_map(|(id, w)| {
+                        if w.challenge.as_ref().is_some_and(|(socket, token)| {
+                            socket == &session.id && token == &challenge
+                        }) {
+                            w.challenge = None;
+                            Some(*id)
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(target) = target {
+                        let _ = self.decide(target, allow, false).await;
+                    }
+                    continue;
+                }
                 Call::Cancel { id: gone } => {
                     if let Some(h) = handles.remove(&gone) {
                         h.abort();
@@ -566,8 +597,30 @@ impl<H: Host> Broker<H> {
                 }
                 Call::Tool { name, arguments } => (name, arguments),
             };
-            let Ok(slot) = Arc::clone(&slots).acquire_owned().await else {
-                break;
+            let slot = if self.host.mcp_confirmations(&session.client_id) {
+                // Leave the reader free for decisions on already pending calls.
+                if handles.contains_key(&id) {
+                    break;
+                }
+                let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
+                    let _ = tx
+                        .send(refuse(
+                            id,
+                            ToolError::new(
+                                "busy",
+                                "Too many calls in flight.",
+                                "Wait for a call to finish.",
+                            ),
+                        ))
+                        .await;
+                    continue;
+                };
+                slot
+            } else {
+                let Ok(slot) = Arc::clone(&slots).acquire_owned().await else {
+                    break;
+                };
+                slot
             };
             let (me, session, tx) = (Arc::clone(&self), Arc::clone(&session), tx.clone());
             let handle = requests.spawn(async move {
@@ -578,7 +631,12 @@ impl<H: Host> Broker<H> {
                         let _ = tx.try_send(reply(id, Answer::Waiting { message }));
                     }
                 };
-                let answer = match me.call(&session, &name, &arguments, &progress).await {
+                let call_session = Session {
+                    id: session.id.clone(),
+                    client_id: session.client_id.clone(),
+                    prompt: Some((id, tx.clone())),
+                };
+                let answer = match me.call(&call_session, &name, &arguments, &progress).await {
                     Ok(value) => Answer::Done { value },
                     Err(error) => Answer::Failed { error },
                 };
@@ -644,6 +702,7 @@ impl<H: Host> Broker<H> {
             Session {
                 id: uuid::Uuid::new_v4().to_string(),
                 client_id: client.id.clone(),
+                prompt: None,
             },
             client.name,
         ))
@@ -684,6 +743,67 @@ impl<H: Host> Broker<H> {
         }
         self.used(&client.id, at);
         self.host.using(&client, spec.service);
+        // Scoped clients never fall back to all lists, Today or the last
+        // edited destination. Fill in the pinned id before request hashing.
+        if spec.name == "reminders_create"
+            && arguments["reminders"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|r| r.get("urgent").is_some()))
+            && !self.host.mcp_confirmations(&client.id)
+        {
+            return Err(ToolError::new(
+                "not_supported",
+                "This host does not support urgent alarms.",
+                "Use a headless host with urgent reminder support.",
+            ));
+        }
+        if self.host.mcp_confirmations(&client.id) && spec.name == "reminders_create" {
+            // The tool schema forbids extra keys. Some clients skip schema
+            // validation: never drop an unsupported alarm request silently.
+            let schema = (spec.input)();
+            let properties = &schema["properties"];
+            let item = &properties["reminders"]["items"]["properties"];
+            if arguments
+                .as_object()
+                .is_some_and(|args| args.keys().any(|k| properties.get(k).is_none()))
+                || arguments["reminders"].as_array().is_some_and(|rows| {
+                    rows.iter().any(|row| {
+                        row.as_object()
+                            .is_some_and(|fields| fields.keys().any(|k| item.get(k).is_none()))
+                    })
+                })
+            {
+                return Err(ToolError::new(
+                    "not_supported",
+                    "Requested reminder fields are not supported. No change made.",
+                    "Do not silently drop an alarm or other requested fields.",
+                ));
+            }
+        }
+        let mut scoped;
+        let arguments = if let Some(list) = self.host.interactive_list(&client.id) {
+            if !matches!(
+                spec.name,
+                "reminders_list" | "reminders_create" | "skykeep_status"
+            ) || !client.ask_changes
+                || client.level("reminders") != Level::Add
+                || arguments
+                    .get("list")
+                    .is_some_and(|v| v.as_str() != Some(list))
+                || !arguments.is_object()
+            {
+                return Err(scope_error());
+            }
+            let guid = list.to_owned();
+            if !self.reading(move |l| private_list(l, &guid)).await? {
+                return Err(scope_error());
+            }
+            scoped = arguments.clone();
+            scoped["list"] = json!(list);
+            &scoped
+        } else {
+            arguments
+        };
         if spec.name == "skykeep_status" {
             return self.status(&client).await;
         }
@@ -775,8 +895,17 @@ impl<H: Host> Broker<H> {
         let zone = TimeZone::system();
         let tool = spec.name;
         let args = arguments.clone();
+        let list = self.host.interactive_list(&client.id).map(str::to_owned);
         let read = self
-            .reading(move |l| Ok(reads::answer(l, tool, &Args(&args), at, &zone)))
+            .reading(move |l| {
+                if let Some(guid) = list.as_deref() {
+                    if !private_list(l, guid)? {
+                        return Ok(Err(scope_error()));
+                    }
+                    return Ok(reads::private_reminders(l, &Args(&args), at, &zone, guid));
+                }
+                Ok(reads::answer(l, tool, &Args(&args), at, &zone))
+            })
             .await??;
         if let Some(others) = &read.others {
             let mut state = lock(&self.state);
@@ -963,6 +1092,14 @@ impl<H: Host> Broker<H> {
                 return Err(error);
             }
         };
+        if let Some(list) = self.host.interactive_list(&client.id) {
+            if plan.shared.is_some()
+                || plan.into.as_ref().map(|i| i.0.as_str()) != Some(list)
+                || plan.items.len() != 1
+            {
+                return Err(scope_error());
+            }
+        }
         // Faster than a person would: the connection pauses itself, and says so once. Counted
         // as it is checked, under one lock: checked now and counted once made, requests sent
         // together each found the window empty and all went through.
@@ -1022,7 +1159,8 @@ impl<H: Host> Broker<H> {
         let why = others.filter(|_| tainted);
         // Allowed for a while only as widely as the place was shared then: published, or shared
         // with more people since, it asks again.
-        let allowed_for_a_while = spec.verb == Verb::Create
+        let allowed_for_a_while = !self.host.mcp_confirmations(&client.id)
+            && spec.verb == Verb::Create
             && !tainted
             && allowed_until.is_some_and(|(u, reach)| u > at && plan.reach_rank() <= reach);
         let must_ask = decision == Decision::Ask || plan.shared.is_some() || tainted;
@@ -1122,6 +1260,15 @@ impl<H: Host> Broker<H> {
             let zone = TimeZone::system();
             let new_event_id = |calendar: &str| me.host.new_event_id(calendar);
             let plan = writes::plan(l, spec.name, &Args(&arguments), &zone, &new_event_id)?;
+            if let Some(list) = me.host.interactive_list(&client) {
+                if !current.ask_changes
+                    || current.level("reminders") != Level::Add
+                    || !private_list(l, list).map_err(|e| reads::library_error(&e))?
+                    || plan.shared.is_some()
+                {
+                    return Err(scope_error());
+                }
+            }
             if !plan.same_as(&approved) {
                 return Err(ToolError::new(
                     "changed",
@@ -1131,7 +1278,11 @@ impl<H: Host> Broker<H> {
             }
             l.atomically(|l| {
                 let made = writes::apply(l, &plan, at)?;
-                let message = message(&plan, &made);
+                let message = if me.host.mcp_confirmations(&client) {
+                    "Queued locally in Skykeep. No iCloud delivery or device alert has been confirmed.".to_owned()
+                } else {
+                    message(&plan, &made)
+                };
                 let items: Vec<Value> = made
                     .iter()
                     .map(|m| json!({ "id": m.id, "title": m.title }))
@@ -1226,6 +1377,37 @@ impl<H: Host> Broker<H> {
         } else {
             "asks"
         };
+        let prompt = if self.host.mcp_confirmations(&client.id) {
+            let (request, sender) = session.prompt.as_ref().ok_or_else(scope_error)?;
+            let message = if self.host.interactive_list(&client.id).is_some() {
+                plan.confirm_reminder().ok_or_else(scope_error)?
+            } else {
+                let mut text = format!("Skykeep — {title}?");
+                if let Some(warning) = why.as_ref() {
+                    text.push_str(&format!("\n{warning}"));
+                }
+                if let Some(reach) = shared.as_ref() {
+                    text.push_str(&format!("\nShared: {reach}"));
+                }
+                if let Some((_, destination)) = &plan.into {
+                    text.push_str(&format!("\nDestination: {destination:?}"));
+                }
+                for item in &plan.items {
+                    text.push_str(&format!("\n• {:?}", item.title));
+                    for part in [item.detail.as_ref(), item.full.as_ref()]
+                        .into_iter()
+                        .flatten()
+                    {
+                        text.push_str(&format!(" {part:?}"));
+                    }
+                }
+                text.push_str("\nAllow once and sync to iCloud? Expires in 3 minutes.");
+                text
+            };
+            Some((*request, sender, uuid::Uuid::new_v4().to_string(), message))
+        } else {
+            None
+        };
         let (tx, rx) = oneshot::channel();
         // Recorded and listened for under one hold of the library: an answer given the moment
         // the card appears can't arrive before anyone is listening for it.
@@ -1249,6 +1431,9 @@ impl<H: Host> Broker<H> {
             lock(&self.waiting).insert(
                 id,
                 Waiter {
+                    challenge: prompt
+                        .as_ref()
+                        .map(|(_, _, token, _)| (session.id.clone(), token.clone())),
                     client: client.id.clone(),
                     tx,
                 },
@@ -1279,8 +1464,17 @@ impl<H: Host> Broker<H> {
             expires,
         );
         self.host.asked(&view);
+        if let Some((request, sender, challenge, message)) = prompt {
+            sender
+                .try_send(Response {
+                    v: protocol::VERSION,
+                    id: request,
+                    answer: Answer::Confirm { challenge, message },
+                })
+                .map_err(|_| scope_error())?;
+        }
         progress(format!(
-            "Waiting for the person to allow this in Skykeep (up to {} minutes).",
+            "Waiting for the person to confirm this request (up to {} minutes).",
             self.approval_wait.as_secs().div_ceil(60)
         ));
         let decided = tokio::time::timeout(self.approval_wait, rx).await;
@@ -1716,4 +1910,16 @@ fn message(plan: &Plan, made: &[writes::Made]) -> String {
     format!(
         "{did}. It shows in Skykeep now and is queued to reach iCloud; call skykeep_status to see when it is sent."
     )
+}
+
+fn scope_error() -> ToolError {
+    ToolError::new("not_allowed", "This connection requires one private list and a separate confirmation for each new reminder.", "Use reminders_list, then request one addition through an interactive MCP client.")
+}
+
+fn private_list(l: &Library, id: &str) -> quince_core::Result<bool> {
+    use quince_core::sharing::{Place, Sharing};
+    Ok(l.reminder_lists()?
+        .iter()
+        .any(|list| list.enabled && list.guid == id)
+        && l.sharing(Place::ReminderList, id)? == Some(Sharing::Private))
 }

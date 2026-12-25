@@ -60,6 +60,21 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// No abbreviated titles or model-authored approval text. Quote data
+    /// separately, including newlines, and never ask to accept a batch.
+    pub(crate) fn confirm_reminder(&self) -> Option<String> {
+        let [Step::CreateReminder(r, _)] = self.steps.as_slice() else {
+            return None;
+        };
+        let [item] = self.items.as_slice() else {
+            return None;
+        };
+        let (_, list) = self.into.as_ref()?;
+        let message = format!("Skykeep — Queue one reminder locally?\nList: {:?}\nTitle: {:?}\n{}\nFlagged: {}\nNo delivery to iCloud yet. Allow once only. Expires in 3 minutes.",
+            visible(list), r.title, item.detail.as_deref().unwrap_or("No due date"), r.flagged.unwrap_or(false));
+        (message.chars().count() <= 1800).then_some(message)
+    }
+
     /// Whether this plan, made again right before writing, is the same change as `allowed`,
     /// for what the person saw: and where it writes reaches no wider than when it was allowed
     /// — a change that went ahead without asking because its place was the person's alone, or
@@ -153,7 +168,7 @@ fn adds(text: &str) -> String {
 
 #[derive(Debug, Clone)]
 enum Step {
-    CreateReminder(quince_sync::reminders::Create),
+    CreateReminder(quince_sync::reminders::Create, bool),
     Tick {
         guid: String,
         done: bool,
@@ -325,22 +340,39 @@ fn reminders_create(library: &Library, args: &Args, zone: &TimeZone) -> Result<P
                 ),
             },
         };
+        let urgent = one.flag("urgent")?.unwrap_or(false);
+        if urgent
+            && (all_day != Some(false)
+                || due_at
+                    .is_none_or(|due| due <= jiff::Timestamp::now().as_second() || due % 60 != 0))
+        {
+            return Err(bad(
+                "bad_argument",
+                "An urgent alarm needs a future date and time.",
+                "Include a time with zero seconds and a UTC offset in due.",
+            ));
+        }
         Ok((
             title,
             due_at,
             all_day,
             one.flag("flagged")?.unwrap_or(false),
+            urgent,
         ))
     })?;
     let items = wanted
         .iter()
-        .map(|(title, due, all_day, _)| Item {
+        .map(|(title, due, all_day, _, urgent)| Item {
             title: title.clone(),
             detail: due.map(|d| {
                 if *all_day == Some(true) {
                     format!("Due {}", times::day_in(d, &TimeZone::UTC))
                 } else {
-                    format!("Due {}", times::instant_in(d, zone))
+                    format!(
+                        "{}Due {}",
+                        if *urgent { "URGENT alarm — " } else { "" },
+                        times::instant_in(d, zone)
+                    )
                 }
             }),
             about: due.map(|at| About::Due {
@@ -359,6 +391,15 @@ fn reminders_create(library: &Library, args: &Args, zone: &TimeZone) -> Result<P
         place: Some(list_title.clone()),
     };
     let reaches = reach(library, Place::ReminderList, &list)?;
+    if wanted.iter().any(|w| w.4)
+        && (reaches != Some(Sharing::Private) || quince_core::dav::is_dav(&list))
+    {
+        return Err(bad(
+            "not_supported",
+            "Urgent alarms require a private iCloud list.",
+            "Use a known private iCloud list.",
+        ));
+    }
     Ok(Plan {
         service: REMINDERS,
         verb: Verb::Create,
@@ -368,14 +409,17 @@ fn reminders_create(library: &Library, args: &Args, zone: &TimeZone) -> Result<P
         items,
         steps: wanted
             .into_iter()
-            .map(|(title, due_at, all_day, flagged)| {
-                Step::CreateReminder(quince_sync::reminders::Create {
-                    list_guid: list.clone(),
-                    title,
-                    due_at,
-                    all_day,
-                    flagged: Some(flagged),
-                })
+            .map(|(title, due_at, all_day, flagged, urgent)| {
+                Step::CreateReminder(
+                    quince_sync::reminders::Create {
+                        list_guid: list.clone(),
+                        title,
+                        due_at,
+                        all_day,
+                        flagged: Some(flagged),
+                    },
+                    urgent,
+                )
             })
             .collect(),
     })
@@ -794,7 +838,7 @@ fn check_step(l: &Library, step: &Step) -> Result<(), Failure> {
         )))
     };
     match step {
-        Step::CreateReminder(c) => {
+        Step::CreateReminder(c, _) => {
             if !l
                 .reminder_lists()?
                 .iter()
@@ -912,8 +956,21 @@ impl EventMade {
 fn apply_step(l: &mut Library, step: &Step, now: i64) -> Result<Made, Failure> {
     let before = l.outbox_last_id()?;
     let (id, title, undo) = match step {
-        Step::CreateReminder(create) => {
+        Step::CreateReminder(create, urgent) => {
             let guid = quince_sync::reminders::record_reminder_create(l, create)?;
+            if *urgent {
+                // Still inside the broker transaction, before this new row can be taken.
+                let mut payload = json!(create);
+                payload["urgent"] = json!(true);
+                let waiting = l.outbox_waiting(REMINDERS, &guid, "create")?;
+                if waiting.len() != 1 || !l.outbox_amend(waiting[0].id, &payload.to_string())? {
+                    return Err(Failure::Refused(bad(
+                        "not_saved",
+                        "Urgency could not be queued.",
+                        "Try again.",
+                    )));
+                }
+            }
             // Remembered, as the window remembers it: the next one asked with no list goes here.
             l.set_state(LAST_LIST, &create.list_guid)?;
             let made = l
