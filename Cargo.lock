@@ -4667,6 +4667,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "quince-headless"
+version = "0.2.1"
+dependencies = [
+ "anyhow",
+ "jiff 0.2.37",
+ "quince-auth",
+ "quince-connect",
+ "quince-core",
+ "quince-icloud",
+ "quince-sync",
+ "rpassword",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "quince-icloud"
 version = "0.2.1"
 dependencies = [
