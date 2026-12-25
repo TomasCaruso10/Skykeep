@@ -446,3 +446,26 @@ fn contacts_search(library: &Library, args: &Args) -> Result<Read, ToolError> {
     read.value = json!({ "contacts": items, "truncated": truncated });
     Ok(read)
 }
+
+// The broker has already pinned the argument and checked sharing under this
+// same library lock. Do not return even the names of sibling lists.
+pub(crate) fn private_reminders(
+    l: &Library,
+    args: &Args,
+    at: i64,
+    zone: &TimeZone,
+    guid: &str,
+) -> Result<Read, ToolError> {
+    if args.opt_text("list")?.as_deref() != Some(guid) {
+        return Err(ToolError::new(
+            "not_allowed",
+            "A private list is required.",
+            "Use the configured list.",
+        ));
+    }
+    let mut read = reminders_list(l, args, at, zone)?;
+    if let Some(lists) = read.value["lists"].as_array_mut() {
+        lists.retain(|l| l["id"] == guid);
+    }
+    Ok(read)
+}

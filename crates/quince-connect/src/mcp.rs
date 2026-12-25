@@ -18,14 +18,89 @@ use rmcp::model::{
     ListToolsResult, PaginatedRequestParams, ProgressNotificationParam, ServerCapabilities,
     ServerConfig, Tool, ToolAnnotations,
 };
+use rmcp::model::{
+    ElicitRequest, ElicitRequestParams, ElicitResult, ElicitationAction, ElicitationSchema,
+    InputRequest, InputRequests, InputRequiredResult, ProtocolVersion,
+};
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
+
+type Running = Pin<Box<dyn Future<Output = Result<Answer, ToolError>> + Send>>;
+type Pending = Arc<Mutex<HashMap<String, Continuation>>>;
+
+// The broker keeps the authoritative timer and plan. The client can only
+// return an opaque, single-use handle to the original in-flight operation.
+struct Continuation {
+    link: Arc<Link>,
+    challenge: String,
+    call: Call,
+    running: Running,
+}
+
+fn form(message: String) -> ElicitRequestParams {
+    ElicitRequestParams::FormElicitationParams {
+        meta: None,
+        message,
+        requested_schema: ElicitationSchema::new(Default::default()),
+    }
+}
+
+fn accepted(answer: &ElicitResult) -> bool {
+    answer.action == ElicitationAction::Accept
+        && answer
+            .content
+            .as_ref()
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|fields| fields.is_empty())
+}
+
+fn outcome(answer: Result<Answer, ToolError>) -> CallToolResponse {
+    match answer {
+        Ok(Answer::Done { value }) => CallToolResult::structured(value),
+        Ok(Answer::Failed { error }) | Err(error) => failed(&error),
+        Ok(_) => failed(&lost()),
+    }
+    .into()
+}
+
+fn interrupted() -> CallToolResponse {
+    failed(&ToolError::new(
+        "cancelled",
+        "Confirmation cancelled, unavailable or expired.",
+        "Check status before retrying with the same requestId.",
+    ))
+    .into()
+}
+
+impl Continuation {
+    async fn finish(
+        mut self,
+        allow: bool,
+        context: &RequestContext<RoleServer>,
+    ) -> CallToolResponse {
+        tokio::select! {
+            biased;
+            _ = context.ct.cancelled() => return interrupted(),
+            result = &mut self.running => return outcome(result),
+            result = self.link.out.send(Request {
+                v: protocol::VERSION, id: self.link.next.fetch_add(1, Ordering::SeqCst),
+                call: Call::Decision { challenge: self.challenge, allow }
+            }) => if result.is_err() { return interrupted(); }
+        }
+        tokio::select! {
+            _ = context.ct.cancelled() => interrupted(),
+            result = self.running => outcome(result),
+        }
+    }
+}
 
 /// The environment variable holding the connection's key.
 pub const KEY_VARIABLE: &str = "SKYKEEP_CONNECTION";
@@ -95,6 +170,7 @@ pub struct Server {
     config: Config,
     link: tokio::sync::Mutex<Option<Arc<Link>>>,
     started: AtomicBool,
+    pending: Pending,
 }
 
 impl Server {
@@ -104,6 +180,7 @@ impl Server {
             config,
             link: tokio::sync::Mutex::new(None),
             started: AtomicBool::new(false),
+            pending: Pending::default(),
         }
     }
 
@@ -151,7 +228,10 @@ impl Server {
         let hello = Call::Hello {
             key: key.to_string(),
         };
-        match link.request(hello, &|_| {}, HELLO_WITHIN, &never).await? {
+        match link
+            .request(hello, &|_| {}, HELLO_WITHIN, &never, None)
+            .await?
+        {
             Answer::Welcome { .. } => {}
             Answer::Failed { error } => return Err(error),
             _ => return Err(lost()),
@@ -275,7 +355,10 @@ impl Link {
                     .pending
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let last = !matches!(response.answer, Answer::Waiting { .. });
+                let last = !matches!(
+                    response.answer,
+                    Answer::Waiting { .. } | Answer::Confirm { .. }
+                );
                 if let Some(tx) = pending.get(&response.id) {
                     let _ = tx.send(response.answer);
                 }
@@ -307,6 +390,7 @@ impl Link {
         waiting: &(dyn Fn(String) + Send + Sync),
         within: Duration,
         cancel: &tokio_util::sync::CancellationToken,
+        mut confirm: Option<oneshot::Sender<(String, String)>>,
     ) -> Result<Answer, ToolError> {
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -333,6 +417,10 @@ impl Link {
             tokio::select! {
                 answer = rx.recv() => match answer {
                     Some(Answer::Waiting { message }) => waiting(message),
+                    Some(Answer::Confirm { challenge, message }) => {
+                        let Some(tx) = confirm.take() else { break Err(lost()); };
+                        if tx.send((challenge,message)).is_err() { break Err(lost()); }
+                    }
                     Some(answer) => break Ok(answer),
                     None => break Err(lost()),
                 },
@@ -450,6 +538,36 @@ impl ServerHandler for Server {
             ));
         }
         let arguments = serde_json::Value::Object(request.arguments.unwrap_or_default());
+        let call = Call::Tool { name, arguments };
+        let modern = context.protocol_version() == Some(ProtocolVersion::V_2026_07_28);
+        let supports_form = context
+            .client_capabilities()
+            .and_then(|caps| caps.elicitation)
+            .is_some_and(|e| e.form.is_some() || e.url.is_none());
+        if let Some(state) = request.request_state {
+            let pending = self
+                .pending
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&state);
+            let Some(pending) = pending else {
+                return Ok(interrupted());
+            };
+            if !modern || pending.call != call {
+                return Ok(interrupted());
+            }
+            let response = request
+                .input_responses
+                .filter(|r| r.len() == 1)
+                .and_then(|mut r| r.remove("confirm"))
+                .and_then(|value| serde_json::from_value::<ElicitResult>(value).ok());
+            return Ok(pending
+                .finish(response.as_ref().is_some_and(accepted), &context)
+                .await);
+        }
+        if request.input_responses.is_some() {
+            return Ok(interrupted());
+        }
         let link = match self.link().await {
             Ok(link) => link,
             Err(error) => return Ok(failed(&error).into()),
@@ -473,13 +591,70 @@ impl ServerHandler for Server {
                     .await;
             });
         };
-        let call = Call::Tool { name, arguments };
-        let answer = link.request(call, &waiting, TOOL_WITHIN, &context.ct).await;
-        Ok(match answer {
-            Ok(Answer::Done { value }) => CallToolResult::structured(value),
-            Ok(Answer::Failed { error }) | Err(error) => failed(&error),
-            Ok(_) => failed(&lost()),
+        let (tx, rx) = oneshot::channel();
+        let transport = link.clone();
+        let original = call.clone();
+        let mut running: Running = Box::pin(async move {
+            let never = tokio_util::sync::CancellationToken::new();
+            transport
+                .request(original, &waiting, TOOL_WITHIN, &never, Some(tx))
+                .await
+        });
+        let (challenge, message) = tokio::select! {
+            biased;
+            _ = context.ct.cancelled() => return Ok(interrupted()),
+            result = &mut running => return Ok(outcome(result)),
+            prompt = rx => match prompt {
+                Ok(p) => p,
+                Err(_) => return Ok(interrupted()),
+            },
+        };
+        let mut pending = Continuation {
+            link,
+            challenge,
+            call,
+            running,
+        };
+        if !supports_form {
+            let _ = pending.finish(false, &context).await;
+            return Ok(interrupted());
         }
-        .into())
+        if modern {
+            let state = uuid::Uuid::new_v4().to_string();
+            let mut requests = InputRequests::new();
+            requests.insert(
+                "confirm".into(),
+                InputRequest::Elicitation(ElicitRequest::new(form(message))),
+            );
+            {
+                let mut map = self
+                    .pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if map.len() >= crate::broker::WAITING_PER_CLIENT {
+                    return Ok(interrupted());
+                }
+                map.insert(state.clone(), pending);
+            }
+            let weak = Arc::downgrade(&self.pending);
+            let key = state.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(crate::broker::APPROVAL_WAIT).await;
+                if let Some(map) = weak.upgrade() {
+                    map.lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .remove(&key);
+                }
+            });
+            return Ok(InputRequiredResult::new(Some(requests), Some(state)).into());
+        }
+        let allow = tokio::select! {
+            biased;
+            _ = context.ct.cancelled() => return Ok(interrupted()),
+            result = &mut pending.running => return Ok(outcome(result)),
+            answer = context.peer.create_elicitation_with_timeout(form(message), Some(crate::broker::APPROVAL_WAIT)) =>
+                answer.as_ref().is_ok_and(accepted),
+        };
+        Ok(pending.finish(allow, &context).await)
     }
 }

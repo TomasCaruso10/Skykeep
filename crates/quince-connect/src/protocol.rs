@@ -34,6 +34,8 @@ pub enum Call {
         name: String,
         arguments: serde_json::Value,
     },
+    /// One reply to a challenge issued on this authenticated socket. Never a tool.
+    Decision { challenge: String, allow: bool },
     /// The AI app gave up on request `id` (the person stopped it): it ends, and a change it
     /// was waiting on stops waiting. Answered by nothing; `id`'s own answer says it ended.
     Cancel { id: u64 },
@@ -54,6 +56,8 @@ pub enum Answer {
     Welcome { name: String },
     /// Not final: the request waits for the person, said in words.
     Waiting { message: String },
+    /// Non-final, only issued by a host that trusts its interactive MCP client.
+    Confirm { challenge: String, message: String },
     /// The tool's answer.
     Done { value: serde_json::Value },
     /// The tool could not do what was asked, and what to do next.

@@ -1976,7 +1976,13 @@ async fn skykeep_mcp_stops_a_call_the_ai_app_cancelled() {
     let link = Link::start(crate::channel::connect(&endpoint).await.unwrap());
     let never = tokio_util::sync::CancellationToken::new();
     let hello = link
-        .request(Call::Hello { key }, &|_| {}, Duration::from_secs(5), &never)
+        .request(
+            Call::Hello { key },
+            &|_| {},
+            Duration::from_secs(5),
+            &never,
+            None,
+        )
         .await
         .unwrap();
     assert!(matches!(hello, Answer::Welcome { .. }));
@@ -1988,7 +1994,7 @@ async fn skykeep_mcp_stops_a_call_the_ai_app_cancelled() {
                 name: "reminders_create".into(),
                 arguments: json!({ "reminders": [{ "title": "Stopped" }] }),
             };
-            link.request(call, &|_| {}, Duration::from_secs(60), &cancel)
+            link.request(call, &|_| {}, Duration::from_secs(60), &cancel, None)
                 .await
         })
     };

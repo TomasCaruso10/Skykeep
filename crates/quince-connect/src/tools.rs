@@ -217,7 +217,7 @@ pub const TOOLS: &[Spec] = &[
         idempotent: false,
         open_world: true,
         input: || {
-            object(
+            let mut schema = object(
                 json!({
                     "list": { "type": "string", "description": "A list id from reminders_list." },
                     "reminders": { "type": "array", "minItems": 1, "maxItems": 25, "items": object(
@@ -230,7 +230,14 @@ pub const TOOLS: &[Spec] = &[
                     "requestId": request_id()
                 }),
                 &["reminders"],
-            )
+            );
+            if cfg!(feature = "urgent-reminders") {
+                schema["properties"]["reminders"]["items"]["properties"]["urgent"] = json!({
+                    "type":"boolean","default":false,
+                    "description":"Native Apple Urgent alarm. Needs a future time with offset and a private iCloud list. No prior reminders required. Check skykeep_status for delivery; never substitute flagged."
+                });
+            }
+            schema
         },
         output: write_result,
     },
