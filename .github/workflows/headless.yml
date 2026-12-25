@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, feature/headless]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -40,4 +40,6 @@ jobs:
         run: |
           cargo build --locked --release -p quince-headless
           unset DISPLAY WAYLAND_DISPLAY
-          target/release/skykeep-headless status "$(mktemp -d)"
+          profile=$(mktemp -d)
+          target/release/skykeep-headless connect "$profile" > /dev/null
+          target/release/skykeep-headless status "$profile"
