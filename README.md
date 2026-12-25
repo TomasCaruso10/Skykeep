@@ -26,6 +26,8 @@
   </picture>
 </p>
 
+> **Experimental Linux headless host (this fork):** [Setup, MCP permissions, and native urgent reminders](crates/quince-headless/README.md). Build from source on this branch; the upstream downloads above do not include this host.
+
 ## Features
 
 - **Six apps, one library.** Notes, Reminders, Calendar, Contacts, Drive and Photos, each with its own window and launcher icon, reading a local library so they open instantly and work offline.
