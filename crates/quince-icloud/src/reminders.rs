@@ -401,6 +401,12 @@ pub mod details;
 #[path = "reminders_more.rs"]
 pub mod more;
 
+/// Independent read-back of newly scheduled alerts.
+#[path = "reminders_scheduled.rs"]
+pub mod scheduled;
+#[path = "reminders_urgent.rs"]
+mod urgent;
+
 const CONTAINER: &str = "com.apple.reminders";
 const ZONE: &str = "Reminders";
 

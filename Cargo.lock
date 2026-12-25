@@ -4676,6 +4676,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "futures-util",
+ "hmac 0.12.1",
  "jiff 0.2.37",
  "p256",
  "pbkdf2",

@@ -272,7 +272,7 @@ impl<'a> ZoneClient<'a> {
 
     /// A zone as CloudKit names it in a request: its name, and its owner where it is someone
     /// else's.
-    fn zone_id(&self, zone: &str) -> Value {
+    pub(crate) fn zone_id(&self, zone: &str) -> Value {
         let mut id = json!({ "zoneName": zone, "zoneType": "REGULAR_CUSTOM_ZONE" });
         if let Some(owner) = &self.owner {
             id["ownerRecordName"] = json!(owner);
@@ -768,7 +768,7 @@ fn token_key(field: &str) -> String {
 }
 
 /// Add a `ResolutionTokenMap` to `fields` advancing the token of every field in it.
-fn stamp_tokens(fields: &mut Value, current: Option<&Value>) {
+pub(crate) fn stamp_tokens(fields: &mut Value, current: Option<&Value>) {
     let Some(written) = fields.as_object() else {
         return;
     };

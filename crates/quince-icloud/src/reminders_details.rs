@@ -1217,7 +1217,7 @@ fn query(params: &[(String, String)]) -> Vec<(String, String)> {
 /// Upload one file for a record's asset field, as CloudKit JS does: ask for an address
 /// (`assets/upload`), post the bytes there, and answer the receipt Apple gives — the value
 /// the field is then written with.
-async fn upload_asset(
+pub(super) async fn upload_asset(
     http: &reqwest::Client,
     root: &str,
     params: &[(String, String)],
